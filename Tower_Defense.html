@@ -1,0 +1,553 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Mouse Enemy + Detection zone + SPline</title>
+    <script src="a-frame.1.7.0.js"></script>
+  </head>
+  <body>
+
+    <button id="cheeseButton" style="position: absolute; top: 20px; left: 20px; z-index: 999;">
+        Place Cheese Weapon (250)
+    </button>
+
+    <button id="startEnemyButton" style="position: absolute; top: 60px; left: 20px; z-index: 999;">
+        Start Enemies
+    </button>
+
+    <div id="currencyDisplay" style="position: absolute; top: 100px; left: 20px; z-index: 999; background: white; padding: 5px; border: 1px solid black;">
+        Currency:<span id="currencyAmount">750 CheeseBalls</span>
+    </div>
+
+    <div id="hpDisplay" style="position: absolute; top: 140px; left: 20px; z-index: 999; background: white; padding: 5px; border: 1px solid black;">
+    HP: <span id="playerHpAmount">10</span>
+    </div>
+
+    <a-scene 
+        cursor="rayOrigin: mouse" raycaster="objects: .clickable">
+
+    <a-entity id="gameOverScreen" visible="false">
+
+    <!-- Background panel -->
+    <a-plane color="black" width="4" height="2" position="0 2 -4" opacity="0.8"></a-plane>
+
+    <!-- Game over text -->
+    <a-text 
+      value="Your cheese tower has been eaten" position="-1.7 2.4 -3.9" width="4" color="white">
+    </a-text>
+
+    <!-- Restart button -->
+     <a-plane 
+       id="restartButton"color="#ffcc00" width="2" height="0.5" position="0 1.4 -3.9" class="clickable">
+     <a-text 
+       value="Restart Game" align="center" color="black" position="0 0 0.1" width="4">
+     </a-text>
+     </a-plane>
+    </a-entity>
+
+    <!-- Camera - topdown view -->
+    <a-entity position="-3.5 3 6">
+        <a-camera>
+            <a-cursor></a-cursor>
+        </a-camera>
+    </a-entity>
+
+    <!-- Lighting -->
+    <a-light type="ambient" color="#ffffff" intensity="0.5"></a-light>
+    <a-light type="directional" position="0 10 10" intensity="1.2" color="#ffffff"></a-light>
+
+    <!--<a-plane rotation="-90 0 0" width="30" height="30" color="#7BC8A4" class="clickable" ground-click-listener></a-plane>-->
+
+    <!-- Mouse model (mouse model is from sketchfab); I used a tut for loading the json file -->
+    <a-assets>
+        <a-asset-item id="Mouse" src="mouse_enemy.glb"></a-asset-item>                
+        <a-asset-item id="Spline" src="CurvePath.json"></a-asset-item>
+        <a-asset-item id="CheeseWeapon" src="cheese.glb"></a-asset-item>
+        <audio id="mouseSqueak" src="MouseSqueak.m4a"></audio>
+        <a-asset-item id="TestPlaneModel" src="test.glb"></a-asset-item>
+    </a-assets>
+
+    <!-- Mouse Enemy-->
+    <a-entity
+        id="mouse"
+        gltf-model="#Mouse"
+        position="0 1 0"
+        visible="false"
+      ></a-entity>
+
+    <a-entity 
+        id="TestPlane" 
+        gltf-model="#TestPlaneModel"
+        position="-4.3 0 -5"
+        rotation="0 0 0"
+        scale="1 1 1"
+        class="clickable"
+        ground-click-listener>
+    </a-entity>
+
+    </a-scene>
+
+    <script>
+
+  //A variable that will hold the curve; A curve is always sampled between 0 and 1 (these are t values)
+  let curve;
+
+  //REGISTERS THE COMPONENT THAT MOVES THE MOUSE ON THE SPLINE
+  AFRAME.registerComponent("follow-spline-once", {
+    schema: {
+      speed: { type: "number", default: 0.2 } //How fast the mouse moves - 0.2 units per sec
+    },
+
+    //t(progress in %) - starts from 0 - 1
+    //this.done = false - a flag when we reach the end 
+    init: function () 
+    {
+      this.t = 0;
+      this.done = false;
+    },
+
+    tick: function (time, timeDelta) {
+      if (!curve || this.done) return;        //If the curve hasnt loaded or the mouse reached the end, do nothing
+
+      const dt = timeDelta / 1000;            //dt - timeDelta - time since last frame
+      this.t += window.speedPerT * dt;        //Upadates how much the mouse moves, even if the curve is long it takes rhw same amount of time  
+
+      //If we reach the end of the curve
+      if (this.t >= 1) 
+      {
+        this.t = 1;
+        this.done = true;                                   //Stop moving
+        console.log("Mouse reached destination");
+        this.el.parentNode.removeChild(this.el);                // Remove mouse from scene
+
+        damagePlayer(1);                                        // Damage the player
+
+        const index = activeEnemies.indexOf(this.el);            // Remove from activeEnemies
+      if (index !== -1) activeEnemies.splice(index, 1);
+
+        checkIfWaveFinished();
+        return;
+      }
+
+      const pos = curve.getPointAt(this.t);                 //getPointAt(t) - gets the pos on the curve atp
+      const tangent = curve.getTangentAt(this.t);           //getTangentAt(t) - gets the direction the curve is pointing at atp
+
+      this.el.setAttribute("position", `${pos.x} ${pos.y} ${pos.z}`);     //Move the mouse to a position on the curve 
+
+      //This roattes the mouse to look at the direction its moving in
+      this.el.object3D.lookAt(
+        pos.x + tangent.x,
+        pos.y + tangent.y,
+        pos.z + tangent.z
+      );
+    }
+  });
+
+  //LOAD SPLINE FROM JSON  
+  fetch("CurvePath.json")
+    .then(response => response.json())
+    .then(data => {
+      const points = Array.isArray(data) ? data : data.points;                     //If the Json is an Array use it directily, if not expect it to be an object - { points: [...] }
+      const vectors = points.map(p => new THREE.Vector3(p.x, p.y, p.z));
+
+      curve = new THREE.CatmullRomCurve3(vectors);                                  //Builds a curve from the list of points using Catmull-Rom interpolation
+
+       const curveLength = curve.getLength();              // Calculating the length of the curve in world units (basically how long is the curve from start to finish)
+      const worldSpeed = 2;                               // Speed in world units, (how fast the enemy mouse moves)
+      window.speedPerT = worldSpeed / curveLength;        // Converting the speed into a normalized t-speed; - e.g world speed = 1, curve length = 20 => speedPerT = 1/20 = 0.05 so mouse will move 5% of the curve per sec,taking 20 sec to reach the end 
+
+      const curvePoints = curve.getPoints(200);                                     //Divides the curve into 50 points that we use to draw the spline
+
+      //Creates a drawable line from the curve points 
+      const geometry = new THREE.BufferGeometry().setFromPoints(curvePoints);             //BufferGeometry() - A representation of mesh, line, or point geometry, we store it within a "buffer" until its processed
+                                                                                          //setFromPoints - Defines a geometry by creating a position attribute based on the given array of points
+      const material = new THREE.LineBasicMaterial({ color: 0xff00ff });
+      const curveObject = new THREE.Line(geometry, material);                             //Three.Line - used in Threejs to create and manage lines 
+
+
+      //Adds the drawing to scene once loaded
+      const scene = document.querySelector("a-scene");
+      scene.addEventListener("loaded", () => {
+       //curveObject.position.set(0, 1, 0);
+        scene.object3D.add(curveObject);
+      });
+    });
+</script>
+
+<script>
+AFRAME.registerComponent("projectile", {                // Registering a component that handles movement ttowards a target, self - destruction when reaching destination
+  schema: {
+    targetX: { type: "number" },                         // Defining the coordinates a projectile should go to
+    targetY: { type: "number" },
+    targetZ: { type: "number" },
+    speed: { type: "number", default: 10 }                // How fast the projectile is
+  },
+  init: function ()                                       // Converting the coordinates to a THREE.Vector3 - we simplify the calculations for the tick() by creating a positions vector once, at spawn tiome
+  {
+    this.target = new THREE.Vector3(this.data.targetX, this.data.targetY, this.data.targetZ);
+  },
+  tick: function (time, timeDelta) {
+    const dt = timeDelta / 1000;                                                        // Converting the miliseconds to seconds
+    const pos = this.el.object3D.position;                                                                                      // Gets the current pos of the projectile
+    const dir = new THREE.Vector3(this.data.targetX - pos.x, this.data.targetY - pos.y, this.data.targetZ - pos.z);             // Calculates direction from current position to the target
+    const distance = dir.length();                                                                                              // Distance = length of the direction  (how far the projectile is from the target)
+    if (distance < 0.1)                                                   // If the projectile is close, it registers as hit - deals dmg and removes itself from the scene 
+    {
+        const hitEnemy = findClosestEnemyInRange(pos, 0.5);                  // Looks for an enemy withing a radius of 0.5   
+    if (hitEnemy && hitEnemy.components.enemy) {                              // If found - deal dmg by calling takeDamage()
+      hitEnemy.components.enemy.takeDamage();
+    }
+
+    this.el.parentNode.removeChild(this.el);                             // Removes projectile from scene
+    return;
+  }
+    dir.normalize();                                                    // Normalize the direction (the vector3) 
+    pos.add(dir.multiplyScalar(this.data.speed * dt));                  // (Multiplies this vector by scalar s (a single numerical value)), Scales the vector by speed * deltatime - so movement is smooth; moving it forward based on dir,speed and time that passed
+    this.el.object3D.position.copy(pos);                                // Updates the (initial) position of the projectile to match the current pos
+  }
+});
+
+AFRAME.registerComponent("cheese-weapon", {               // We define a weapon component - giving it detection, shooting 
+  schema: {
+    range: { type: "number", default: 3.0 },              // Detection range 
+    fireInterval: { type: "number", default: 800 }        // Fire rate (ms between shots)
+  },
+   init: function () {
+    this.timeSinceLastShot = 0;                           // Setting up a time variable that will track how long its been since last shot
+  },
+
+  tick: function (time, timeDelta) {                           // timeDelta - num of miliseconds since last frame 
+    this.timeSinceLastShot += timeDelta;                         // We add timeDelta to timeSinceLastShot - to track how long the weapon has been idle               
+
+    if (this.timeSinceLastShot < this.data.fireInterval) return;        // If timeSinceLastShot is less than 800 - its not yet time to fire and the function returns 
+
+    const weaponPos = this.el.object3D.position;                                 // Getting the weapons 3D pos 
+    const closestEnemy = findClosestEnemyInRange(weaponPos, this.data.range);             // Calling the helper function findClosestEnemyInRange - to find the closest enemy in range (if theres any)
+
+    if (closestEnemy) {                                                            // If theres an enemy in range
+      this.timeSinceLastShot = 0;                                                 // Reset the shot timer 
+      const enemyPos = closestEnemy.object3D.position;                            // Get the enemy's pos
+      this.fireProjectileAt(enemyPos);                                               // Calls the fireProjectileAt function to shoot
+    }
+  },
+
+  fireProjectileAt: function (targetPos) {                // SPawning small yellow projectile at the enemy's current pos
+    const scene = this.el.sceneEl;
+    const projectile = document.createElement("a-sphere");        // Creating a sphere
+    projectile.setAttribute("radius", "0.1");                      
+    projectile.setAttribute("color", "yellow");
+
+    const weaponWorldPos = this.el.object3D.getWorldPosition(new THREE.Vector3());                               // Getting the weapons 3D world pos 
+    projectile.setAttribute("position", `${weaponWorldPos.x} ${weaponWorldPos.y} ${weaponWorldPos.z}`);          // Once we know the pos of the weapon we start spawning the projectile   
+
+    projectile.setAttribute("projectile",                             // Setting the projectile's target pos, giving it speed 
+    {
+      targetX: targetPos.x,
+      targetY: targetPos.y,
+      targetZ: targetPos.z,
+      speed: 5
+    });
+     
+    scene.appendChild(projectile);                               // Adding the projectile to the scene
+  }
+});
+</script>
+
+<script>   
+    function getDistanceToSpline(point)                         // Ensures that players dont place a weapon too close to the spline. Samples the curve and finds the shortest distance from a point in space to any part of the curve
+    {
+      if (!curve) return Infinity;                              // If curve hasnt loaded return infinity - to prevent errors
+      const segments = 100;                                     // Breaking it into segments for checkin
+      let minDist = Infinity;
+      const curvePoints = curve.getPoints(segments);
+
+      for (let i = 0; i < curvePoints.length - 1; i++)          // Looping through each segment 
+      {
+        const p1 = curvePoints[i];                              // The start point of the current segment
+        const p2 = curvePoints[i + 1];                          // The end point of the current segment
+        const dist = pointLineDistance(point, p1, p2);          // Calculating the distance from the mouse's placement point to the line segment using the function - pointLineDistance
+        if (dist < minDist) minDist = dist;                     // If the distance is smaller than the smallest found yet, update minDIst
+      }
+      return minDist;                                           // AFter checking all the segments, return the smallest distance found 
+    }
+
+    function pointLineDistance(p, v, w)                         // Helper function to getDistanceToSpline() - It ensures accurate spacing. It defines shortest distance between a point in space(p) and a single line segment defined by two points (v and w)
+    {
+      const l2 = v.distanceToSquared(w);                                     // Finds the length of the line squared (from v to w)
+      if (l2 === 0) return p.distanceTo(v);                                     // Wait is it just a point? If V and W are the same spot - we return the distance from P to that single point
+      let t = ((p.x - v.x) * (w.x - v.x) + (p.z - v.z) * (w.z - v.z)) / l2;      // Calculates where along the line the point P would drop if we projected it straight down onto the line 
+      t = Math.max(0, Math.min(1, t));                                          // t is clamped between 0 and 1, which ensures we consider points only ON the line: t=0 - start of line (v), t=1 - very end (w), t=0.5 -middle of line
+      const projection = new THREE.Vector3                                    // Creates the projection point - this creates a point on the line where P projected on
+      (
+        v.x + t * (w.x - v.x),
+        v.y + t * (w.y - v.y),
+        v.z + t * (w.z - v.z)
+      );
+      return p.distanceTo(projection);                                // The distance from P to the line segment (v-w)
+    }
+
+    function attemptPlaceCheeseWeapon(worldPos)              // Core for spawn of weapon logic; checks if placement is allowed: if so - creates and places a wepon, if not - logs a warning and aborts 
+    {
+      if (!placingCheese) {
+    console.log("Not in placement mode.");
+    return;
+      }
+      const distance = getDistanceToSpline(worldPos);
+      console.log("Distance to spline:", distance);
+      const buffer = 0.5;
+      if (distance < buffer)                                           // If the distance is less than the protection zone abort
+      {
+        console.log("Too close to spline! Can't place here.");
+         placingCheese = false;                                                        // Reset placement 
+        return;
+      }
+      
+        deductCurrency(250);                                                                  // Deduct currency and place weapon
+        placingCheese = false;
+        console.log("Cheese weapon placed! Remaining currency:", playerCurrency);
+
+      console.log("Valid placement area. Placing cheese weapon.");                    // If not, place weapon
+      const scene = document.querySelector("a-scene");                                // Grabs a reference to the Aframe scene element - in order to place new objects we need this 
+      const cheese = document.createElement("a-entity");                               // We create a new entity in memory, not placing yet 
+      cheese.setAttribute("gltf-model", "#CheeseWeapon");                               // This new entity that we made should use this model 
+      cheese.setAttribute("position", `${worldPos.x} ${worldPos.y} ${worldPos.z}`);       // Places the weapon at the clicked position in world space
+      cheese.setAttribute("scale", "0.5 0.5 0.5");
+      cheese.setAttribute("cheese-weapon", "");                                        // Attachong the cheese-weapon component to the new entity, enabling it to track the mouse and fire at it 
+      scene.appendChild(cheese);                                                       // Adding the weapon to the scene - visible now
+    }
+
+    AFRAME.registerComponent('ground-click-listener',           // Registering a comp that handles ground clicking, when clicking plane - passes the position to attemptPlaceCheeseWeapon
+    {
+      init: function () 
+      {
+        this.el.addEventListener('click', (evt) => 
+        {
+          console.log("Ground clicked!", evt);
+          const intersection = evt.detail.intersection;                   // We grab the exact point the ray (from the camera) intersected with the plane  
+          if (intersection)                                               // If theres an intersecytion attempt to place weapon
+          {
+            console.log("Intersection point:", intersection.point);
+            attemptPlaceCheeseWeapon(intersection.point);
+          } else                                                          // If not log that nothing was hit/intersected
+          {
+            console.log("No intersection found.");
+          }
+        });
+      }
+    });
+  </script>
+
+  <script>
+    function findClosestEnemyInRange(position, range) {                   // Takes the pos of the weapon and a range (basically how far it sees) - returns closest enemy  
+        let closest = null;                                               // Closest will either hold the nearest enemy found or null (if none are close enough)
+        let closestDist = range;
+
+  activeEnemies = activeEnemies.filter(enemy => enemy && enemy.parentNode);      // Removing enemies (that are null or were removed already) from the scene 
+
+    for (const enemy of activeEnemies) {                                        // Looping through all remaining enemies 
+         const dist = position.distanceTo(enemy.object3D.position);                // Gives enemy's 3D position and calculates the distance between weapon and enemy
+    if (dist < closestDist) {                                                   // If this enemy is closer than previously checked enemies: 
+      closestDist = dist;                                                            // - update the dist
+      closest = enemy;                                                               // - update clsoest enemy   
+    }
+  }
+  return closest;                                                            // Return the closes enemy or null if none in range
+}
+  </script>
+
+  <script>
+    let playerCurrency = 750;                                                       // Player Currency 
+    let placingCheese = false;
+    let enemyStarted = false;
+    let playerHp = 10;
+    let gameOver = false;                                                          // Indicating whether the game has ended 
+
+  function updateHpDisplay() {                                                    // Updating the UI to show the current HP of the player 
+  document.getElementById("playerHpAmount").innerText = playerHp;
+    }
+
+  function damagePlayer(amount) {                                               // Called when player takes dmg
+  if (gameOver) return;                                                         // If game is already over - exit immediately
+
+    playerHp -= amount;                                                        // If not subtract the amount from the playerHP
+    updateHpDisplay();                                                         // Update UI
+  if (playerHp <= 0) {                                                         // If player HP drops to 0/below - trigger GAME OVER
+    triggerGameOver();
+    }
+  }
+          
+  function triggerGameOver() {                                                 
+  gameOver = true;                                                             // Setting the game over to true to stop all other game actions
+  const screen = document.getElementById("gameOverScreen");                    
+  if (screen) screen.setAttribute("visible", "true");                          // SHowing the game over screen by setting the A-Frame attribute to true
+  console.log("Game Over!");
+}
+
+  function restartGame() {                                                    // Resetting everything so the game starts cleanly
+    playerHp = 10;
+    playerCurrency = 750;
+    activeEnemies = [];
+    currentWave = 1;
+    enemyCountPerWave = 3;
+    gameOver = false;
+    enemyStarted = false;
+
+  updateHpDisplay();                                                          // Updating the UI 
+  updateCurrencyDisplay();
+
+  const gameOverScreen = document.getElementById("gameOverScreen");                     // Getting the element by ID
+  if (gameOverScreen) gameOverScreen.setAttribute("visible", "false");                  // If it is the game over screen hide it
+
+  document.getElementById("startEnemyButton").disabled = false;                         // Enable the startenemy button again so the player can start the wave
+
+  const scene = document.querySelector("a-scene");                                      // Variable that refers to ascene
+
+  scene.querySelectorAll("a-entity").forEach(el => {
+    if (el.components.enemy || el.components["cheese-weapon"] || el.getAttribute("projectile") !== null) {                        // Finds the A-frame scene and removes everything thats left by checking components/attributes
+      el.parentNode.removeChild(el);
+    }
+  });
+
+  console.log("Game restarted.");
+}
+
+
+  function updateCurrencyDisplay() {
+    document.getElementById("currencyAmount").innerText = playerCurrency;
+  }
+
+  document.getElementById("cheeseButton").addEventListener("click", () => {                 // Whether the player placed a weapon 
+    if (playerCurrency >= 250) {                                                            // If the player has more than 250 allow placement
+      placingCheese = true;
+      console.log("Click a valid location to place the Cheese Weapon.");
+    } else {                                                                                // If not log an error message
+      console.log("Not enough currency!");
+    }
+  });
+
+  document.getElementById("startEnemyButton").addEventListener("click", () => {              // Whether the enemy wave started
+  if (!enemyStarted) {                                                                       // If the enemy wave didnt start -> start it (prevents multiple wave starts)
+    enemyStarted = true;
+  }
+  startNextWave(); 
+});
+
+  function deductCurrency(amount) {                                                         // Deducting currency 
+    playerCurrency -= amount;
+    updateCurrencyDisplay();
+  }
+
+  updateCurrencyDisplay();                                                       // Update currency in UI 
+</script>
+
+<script>                                                                        // We track:
+   let currentWave = 1;                                                         // Current wave
+   let enemyCountPerWave = 3;                                                   // Enemies per wave
+   let activeEnemies = [];                                                      // Lisr of active enemies
+   const spawnDelay = 1000;                                                     // A delay between enemies
+
+function spawnMouseEnemy(position) {                                                        // Handles creation of the mouse enemy 
+  const scene = document.querySelector("a-scene");
+  const enemy = document.createElement("a-entity");
+  enemy.setAttribute("gltf-model", "#Mouse");
+  enemy.setAttribute("position", `${position.x} ${position.y} ${position.z}`);                      // We set position
+  enemy.setAttribute("follow-spline-once", "");
+  enemy.setAttribute("enemy", { health: Math.floor(Math.random() * 6) + 1 });                    // Setting the health of enemies; Math.floor - set it to whole num; Math.random() * 6) - gives a decimal between 0 - 5.99;  + 1 shift the range 1-6
+  scene.appendChild(enemy);                                                                      // Adding enemy to scene
+  activeEnemies.push(enemy);                                                                     // Adding to active enemies
+}
+
+function checkIfWaveFinished() {                                                           // This checks if the wave has finished 
+  if (activeEnemies.length === 0) {                                                             // If theres no active enemies
+    document.getElementById("startEnemyButton").disabled = false;                                  // Re-enable start button
+    console.log("Wave finished. Button re-enabled.");
+  }
+}
+
+function startNextWave() {                                                                  // Handles the spawning of waves of enemies 
+  document.getElementById("startEnemyButton").disabled = true;                                // Disable the start 
+
+  const numEnemies = enemyCountPerWave;
+  const startPos = new THREE.Vector3(0, 1, 0);                                                // Where to start
+
+  for (let i = 0; i < numEnemies; i++) {                                                      // Looping through the enemies 
+    setTimeout(() => {                                                                        // Using setTimeout to stagger enemies 
+      spawnMouseEnemy(startPos.clone());                                                      // startPos.clone() - each enemy gets a seperate copy of the start pos, which ensures that if one enemy's pos changes it wont affect others
+    }, i * spawnDelay);                                                                       // Ensuring a delay of 1000ms
+  }
+
+  enemyCountPerWave += 1;                                                                  // Adds an enemy to next wave
+  currentWave += 1;                                                                       
+  console.log(`Wave ${currentWave - 1} started with ${numEnemies} enemies.`);              // Previous wave & num of enemies
+}
+</script>
+
+<script>
+AFRAME.registerComponent("enemy", {                               // Registering a component for the enemy behavior
+  schema: {
+    health: { type: "int", default: 3 }
+  },
+
+  init: function () {
+    this.isAlive = true;
+  },
+
+  takeDamage: function () {                                       
+    if (!this.isAlive) return;                                  // Checking if enemy is alive
+
+    const squeak = document.querySelector("#mouseSqueak");
+    if (squeak) {
+      squeak.currentTime = 0;
+      squeak.play();
+  }
+
+    this.data.health -= 1;                                     // Reducing hp by 1
+
+    if (this.data.health <= 0) {                              // If hp hits 0 start die()
+      this.die();
+    }
+  },
+
+  die: function () {                                              // Kill enemy
+    this.isAlive = false;
+
+    if (this.el.parentNode) {                                       // Remove from scene
+      this.el.parentNode.removeChild(this.el);
+    }
+
+    const index = activeEnemies.indexOf(this.el);                  // Finding the index of the current enemy (if the enemy is not found it returns -1)
+    if (index !== -1) activeEnemies.splice(index, 1);                 // Checking if the enemy is in the array - if its found (index not -1) remove it
+                                                                      //  activeEnemies.splice(index, 1) - remove 1 enemy from active enemies at position index - in this case it deletes the reference to the dead enemy from the array 
+
+    playerCurrency += 100;                                         // Give +100
+    updateCurrencyDisplay();                                       // Update currency and updates the UI
+
+    console.log("Enemy killed! +100 CheeseBalls");
+
+    checkIfWaveFinished();                                       // Calls this function to check if this was the last enemy in the current wave - if so the Starting button is re-enabled
+  }
+});
+</script>
+
+<script>
+  AFRAME.registerComponent("restart-listener", {                   // Attaching a click handler to an element in this case the button 
+    init: function () {
+      this.el.addEventListener("click", () => {
+        console.log("Restart button clicked!");
+        restartGame();
+      });
+    }
+  });
+
+  // Ensuring that it works properly even if the scene loads slowly
+  window.addEventListener("DOMContentLoaded", () => {                                          // Waiting for the scene to load
+    const restartButton = document.querySelector("#restartButton");                              // Finds the entity with ID - restartButton
+    if (restartButton) {                                                                        // If it exists add the restart-listener component that we created to it using setAttribute()
+      restartButton.setAttribute("restart-listener", "");  // Activates the component
+    }
+  });
+</script>
+
+
+  </body>
+</html>

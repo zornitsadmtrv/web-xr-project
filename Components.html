@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>WebXR</title>
+    <style>
+        html {
+            height: 100vh;
+        }
+        body {
+            font-family: Optima, Candara, 'Noto Sans', source-sans-pro, sans-serif;
+            background: linear-gradient(180deg, rgba(2,0,36,1) 0%, rgba(9,9,121,1) 35%, rgba(0,212,255,1) 100%);
+            color: white;
+        }
+    </style>
+    <script src="a-frame.1.7.0.js"></script>
+  </head>
+  <body>
+  <a-scene>
+
+    <a-assets>
+    <a-asset-item id= "Cat" src= "minecraft_cat.glb"></a-asset-item>
+    <img id="skyTexture" src="https://cdn.polyhaven.com/asset_img/primary/autumn_field_puresky.png?height=760">
+    <img id="groundTexture" src="GrassMinecraft.jpg">
+    <audio id="CatSound" src="oiiaCat.mp3" loop preload></audio>
+    </a-assets>
+     <!--<a-entity id="box" geometry="primitive: box" material="color: red"></a-entity>-->                               <!-- creating an entity (we use this for more complex models) we put a reference to a model instead of the "primitive"--> 
+   
+    <!--getting the reference of the model and animating it-->
+    <a-entity                                                                                                            
+        gltf-model="#Cat" rotation= "0 180 0" position= "0 0 -5" scale="3 3 3"
+        animation__start="property: object3D.position.x; to: 3.3; dur: 1000; easing: easeInOutSine"                                                          
+        animation__swing="property: object3D.position.x; from: 3.3; to: -3.3; delay: 1000; dir: alternate; dur: 2000; loop: true; easing: easeInOutSine"      
+        animation__mouseenter="property: scale; to: 5 5 5; dur: 300; startEvents: mouseenter"
+        animation__mouseleave="property: scale; to: 3 3 3; dur: 300; startEvents: mouseleave"
+        animation__rotation="property: rotation; from: 0 0 0; to: 0 360 0; dur: 2000; loop: true; easing: linear; startEvents: mousedown; pauseEvents: mouseup"
+        animation__rotation_reset="property: rotation; from: 0 360 0; to: 0 180 0; dur: 1000; easing: easeOutQuad; startEvents: mouseup">
+    </a-entity>    
+    
+    <a-entity 
+          text="value: Flint and Steel; color: #FAFAFA; width: 5; anchor: align"
+          position="0 0.2 -3"
+          scale="1.5 1.5 1.5">
+    </a-entity>
+
+
+    <a-light type="ambient" color="#445451"></a-light>
+    <a-light type="point" intensity="1" position="0 3 -5"></a-light>
+
+    <a-plane src="#groundTexture" rotation="-90 0 0" width="30" height="30" repeat="5 5"></a-plane>                                 <!-- Ground plane; repeat - tiles the texture -->
+    <a-sky src="#skyTexture" scale 30></a-sky>                                                                                               <!--src = "#skyTexture" - reference to the skybox img asset-->
+    <a-sound src= "#CatSound" autoplay="true" loop="true "position="0 0 -5"></a-sound>
+
+    <script>
+        AFRAME.registerComponent('scale-on-mouseenter', {
+        schema: {
+        to: {default: '4 4 4', type: 'vec3'}                                                                 
+        },
+
+        init: function () {
+        var data = this.data;
+        var el = this.el;
+        this.el.addEventListener('mouseenter', function () {
+        el.object3D.scale.copy(data.to);
+                 });
+            }
+        });
+     </script>                                                                                <!--this is how you register a component in A-frame, schema - defines properties of the component; default scale would be 4 4 4, with 3dvector (vec3)
+                                                                                                 init - function is called when the component is initialised,the main logic is here; var data stores a variable (e.g 4 4 4);var.el - stores the entity the component is attached to-->
+
+    <a-camera>
+        <a-cursor color="#FAFAFA"></a-cursor>                                                                                     <!--defining a camera and attaching a cursor-->
+    </a-camera>
+
+  </a-scene>    
+  </body>
+</html>

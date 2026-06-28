@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Zoomie's Projects</title>
+  <style>
+    body {
+      font-family: 'Arial', sans-serif;            
+      background: #FBCEB1;
+      color: #F5F5DC;
+      text-align: center;
+      padding-top: 100px;
+    }                                                    
+
+    h1 {                                       /*h1 (biggest one) is one of many ways to set a header in html*/
+        color: #C9A9A6;            
+        font-size: 48px;                     
+        font-weight: bold;
+        text-align: center;
+        margin-bottom: 50px;
+       }
+
+    .button {
+    position: relative;
+    display: inline-block;
+    width: 100px;
+    height: 90px;
+    background-color: #C9A9A6;
+    margin: 70px;
+    text-align: center;
+    color: white;
+    font-size: 20px;
+    transition: transform 0.2s;
+        } 
+.button::before,
+  .button::after {
+    content: "";
+    position: absolute;
+    width: 100px;
+    height: 90px;
+    background-color: #C9A9A6;
+    border-radius: 30%;
+  }
+
+  .button::before {
+    top: -45px;
+    left: 0;
+  }
+
+  .button::after {
+    top: 0;
+    left: 50px;
+  }
+
+  .button:hover {
+    transform: scale(1.0);
+  }
+
+  .button span {
+    position: absolute;
+    width: 100%;
+    top: 20px;
+    left: 0;
+    z-index: 1;
+    font-weight: bold;
+  }
+  </style>
+</head>
+<body>
+<a-scene>
+
+<h1>Pick a Project</h1>
+
+  <a href="Castle.html" class="button"><span>Castle</span></a>
+  <!-- <a href="Components.html" class="button"><span>Minecraft cat</span></a> -->
+  <a href="Tower_Defense.html" class="button"><span>Defense</span></a>
+
+</a-scene>
+</body>
+</html>
+
+<!--using CSS to style better - :before (top left circle) and :after(top right circle) are pseudo elements 
+How to use :before and :after
+1. We cant use the pseudo elements unless they're attached to a selector in this case (.button)
+2. We must use (content: "";) even if we dont add text - otherwise it wont show up
+3. They must have width, height and position
+
+"Span" is used to hold and position the text, it ensures the text is above the heart (z-index)
+
